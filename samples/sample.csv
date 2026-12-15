@@ -1,0 +1,25 @@
+email,first_name,last_name,phone,can_receive_email,can_receive_sms,suppressed,suppression_reason,created,last_open,last_click,last_order,emails_received,bounce_count,last_bounce,source
+alice@example.com,Alice,A,+1 415 555 0132,true,true,false,,2026-03-02,2026-12-09,2026-12-10,2026-12-10,24,0,,website
+not-an-email,Bad,Row,,true,,false,,2026-06-01,,2026-12-01,,3,0,,website
+bob@gmial.com,Bob,B,,true,,false,,2026-08-01,,2026-12-02,,6,0,,import-aug
+CAROL@example.com,Carol,C,,true,,false,,2026-05-20,,2026-12-01,,12,0,,website
+carol@example.com,Carol,C,,true,,false,,2026-05-21,,2026-12-01,,12,0,,checkout
+dave+shop@example.com,Dave,D,,true,,false,,2026-06-02,,2026-12-05,,8,0,,checkout
+dave@example.com,Dave,D,,true,,false,,2026-06-03,,2026-12-06,,8,0,,website
+eve@example.com,Eve,E,,true,,true,hard bounce,2025-09-01,,2026-02-01,,15,1,2026-03-01,website
+frank@example.com,Frank,F,,false,,true,unsubscribe,2025-11-01,,2026-01-10,,30,0,,website
+grace@example.com,Grace,G,,,,false,,2026-08-01,,2026-12-04,,6,0,,import-aug
+heidi@example.com,Heidi,H,,true,,false,,2026-01-15,,,,12,0,,website
+ivan@example.com,Ivan,I,,true,,false,,2025-06-01,2026-08-01,2026-08-01,,20,0,,website
+info@partner-shop.example.com,,,,true,,false,,2026-08-01,,2026-12-04,,10,0,,import-aug
+judy@mailinator.com,Judy,J,,true,,false,,2026-08-01,,2026-12-03,,6,0,,import-aug
+karl@example.com,Karl,K,,true,,false,,2026-08-01,,2026-12-02,,14,7,2026-12-01,import-aug
+leo@example.com,Leo,L,,true,,false,,2026-08-01,,2026-12-02,,14,3,2026-11-15,import-aug
+mia@example.com,Mia,M,+44 20 7946 0958,true,false,false,,2026-08-01,,2026-12-05,,11,0,,import-aug
+noah@example.com,Noah,N,123,true,true,false,,2026-08-01,,2026-12-05,,9,0,,import-aug
+olga@example.com,Olga,O,,true,,false,,2025-05-01,,,2026-01-20,30,0,,website
+pete@example.com,Pete,P,,true,,false,,2026-12-08,,,,6,0,,popup
+quinn@example.com,Quinn,Q,,true,,false,,2026-08-01,2026-12-09,,,9,0,,import-aug
+,No,Email,,true,,false,,2026-06-01,,2026-12-01,,2,0,,website
+ruth@example.com,Ruth,R,,pending,,false,,2026-08-01,,2026-12-04,,6,0,,import-aug
+sam@example.com,Sam,S,,false,,true,,2025-10-01,,2026-01-05,,18,0,,website

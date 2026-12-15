@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Klaviyo List Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.checks{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}
+.checks label{margin:0;font-weight:400}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Klaviyo List Doctor</h1><p>Audit a Klaviyo list, segment or profile CSV export offline: invalid and mistyped addresses, duplicates, suppressed profiles still marked mailable, missing consent, never-engaged and unengaged profiles, role and disposable addresses, repeated bounces, phones with no SMS consent, and the active profile bill.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the Klaviyo profile CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a Klaviyo list, segment or profile CSV here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-format">Output <span class="hint">(--format)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
+<div><label for="opt-unengaged-days">Unengaged days <span class="hint">(--unengaged-days)</span></label><input type="text" id="opt-unengaged-days" value="90"></div>
+<div><label for="opt-min-received">Min received <span class="hint">(--min-received)</span></label><input type="text" id="opt-min-received" value="5"></div>
+<div><label for="opt-bulk-threshold">Bulk threshold <span class="hint">(--bulk-threshold)</span></label><input type="text" id="opt-bulk-threshold" value="10"></div>
+<div><label for="opt-as-of">As of <span class="hint">(--as-of)</span></label><input type="text" id="opt-as-of" placeholder="YYYY-MM-DD"></div>
+<div><label for="opt-max">Max examples <span class="hint">(--max-examples)</span></label><input type="number" id="opt-max" step="1" value="3"></div>
+</div>
+<div class="checks">
+<label><input type="checkbox" id="opt-verbose"> Verbose</label>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button><button class="alt" id="download-suppress" type="button">Download suppression list</button></div>
+<p class="hint">The CLI writes the suppression list to a file with --suppress-out and prints only the report, so the report above matches the CLI output. The suppression list button downloads that same CSV for human review; nothing is sent anywhere.</p>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/klaviyo-list-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of klaviyo_list_doctor.py. No DOM access in this block.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+var PY_SPACE_RE = new RegExp("[" + PY_WS_CLASS + "]");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function cpLen(s) { return Array.from(String(s)).length; }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  return aa.length === bb.length ? 0 : (aa.length < bb.length ? -1 : 1);
+}
+var NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Zs}]/u;
+function hexPad(cp, w) { var h = cp.toString(16); while (h.length < w) h = "0" + h; return h; }
+function pyRepr(s) {
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (cp === 0x20 || !NON_PRINTABLE_RE.test(ch)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+// CSV parsing with CPython csv module semantics for a comma delimiter.
+function parseCsvRows(text) {
+  var rows = [], row = [], field = "";
+  var state = 0, skipLF = false, touched = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { endField(); rows.push(row); }
+    row = []; touched = false;
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3; else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; touched = true; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    field += ch; state = 1; touched = true;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null || value === undefined) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "number" || typeof value === "bigint")
+    return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  // Maps keep Python dict insertion order even for numeric keys.
+  var keys = value instanceof Map ? Array.from(value.keys())
+                                  : Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    var v = value instanceof Map ? value.get(k) : value[k];
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(v, ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+// Unicode decimal digit blocks: [first code point, value of first].
+var ND_BLOCKS = [[48, 0], [1632, 0], [1776, 0], [1984, 0], [2406, 0], [2534, 0], [2662, 0], [2790, 0], [2918, 0], [3046, 0], [3174, 0], [3302, 0], [3430, 0], [3558, 0], [3664, 0], [3792, 0], [3872, 0], [4160, 0], [4240, 0], [6112, 0], [6160, 0], [6470, 0], [6608, 0], [6784, 0], [6800, 0], [6992, 0], [7088, 0], [7232, 0], [7248, 0], [42528, 0], [43216, 0], [43264, 0], [43472, 0], [43504, 0], [43600, 0], [44016, 0], [65296, 0], [66720, 0], [68912, 0], [69734, 0], [69872, 0], [69942, 0], [70096, 0], [70384, 0], [70736, 0], [70864, 0], [71248, 0], [71360, 0], [71472, 0], [71904, 0], [72016, 0], [72784, 0], [73040, 0], [73120, 0], [73552, 0], [92768, 0], [92864, 0], [93008, 0], [120782, 0], [120792, 0], [120802, 0], [120812, 0], [120822, 0], [123200, 0], [123632, 0], [124144, 0], [125264, 0], [130032, 0]];
+function digitValue(ch) {
+  var cp = ch.codePointAt(0);
+  for (var i = 0; i < ND_BLOCKS.length; i++) {
+    if (cp >= ND_BLOCKS[i][0] && cp < ND_BLOCKS[i][0] + 10) return cp - ND_BLOCKS[i][0];
+  }
+  return null;
+}
+function normalizeDigitsWs(s) {
+  var out = "";
+  for (const ch of String(s)) {
+    var v = digitValue(ch);
+    if (v !== null) out += String(v);
+    else if (PY_SPACE_RE.test(ch)) out += " ";
+    else out += ch;
+  }
+  return out;
+}
+function UsageError(message) { var e = new Error(message); e.isUsageError = true; return e; }
+// Python format(value, ".Nf"): round half even on the exact binary
+// double, unlike Number.prototype.toFixed.
+function formatFixedPy(value, decimals) {
+  var sign = "";
+  var v = value;
+  if (v < 0 || Object.is(v, -0)) { sign = "-"; v = -v; }
+  var scale = 10n ** BigInt(decimals);
+  var scaled;
+  if (v === 0) {
+    scaled = 0n;
+  } else {
+    var buf = new DataView(new ArrayBuffer(8));
+    buf.setFloat64(0, v);
+    var bits = buf.getBigUint64(0);
+    var expBits = Number((bits >> 52n) & 0x7ffn);
+    var frac = bits & ((1n << 52n) - 1n);
+    var mant, exp;
+    if (expBits === 0) { mant = frac; exp = -1074; }
+    else { mant = frac + (1n << 52n); exp = expBits - 1075; }
+    // scaled value is mant * 2^exp * 10^decimals, rounded half even.
+    var num = mant * scale, den = 1n;
+    if (exp >= 0) num = num << BigInt(exp);
+    else den = den << BigInt(-exp);
+    var q = num / den, r = num % den;
+    if (r * 2n > den || (r * 2n === den && q % 2n === 1n)) q += 1n;
+    scaled = q;
+  }
+  var digits = scaled.toString();
+  if (decimals === 0) return sign + digits;
+  while (digits.length <= decimals) digits = "0" + digits;
+  return sign + digits.slice(0, digits.length - decimals) + "." +
+    digits.slice(digits.length - decimals);
+}
+
+var VERSION = "1.0.0";
+var FIELD_HEADERS = [
+  ["email", ["email", "email address", "e mail"]],
+  ["first_name", ["first name", "firstname"]],
+  ["last_name", ["last name", "lastname"]],
+  ["phone", ["phone", "phone number", "mobile", "sms number"]],
+  ["consent", ["consent", "can receive email",
+               "can receive email marketing",
+               "email consent", "email marketing consent",
+               "subscribed", "email subscribed",
+               "accepts email marketing"]],
+  ["sms_consent", ["sms consent", "can receive sms",
+                   "can receive sms marketing",
+                   "sms marketing consent", "sms subscribed",
+                   "accepts sms marketing"]],
+  ["suppressed", ["suppressed", "is suppressed",
+                  "email suppressed", "suppression status"]],
+  ["suppression_reason", ["suppression reason",
+                          "suppressed reason",
+                          "suppression type"]],
+  ["created", ["created", "created at", "date created",
+               "profile created", "signup date",
+               "subscribed at", "date added"]],
+  ["last_open", ["last open", "last opened",
+                 "last open date", "last email open",
+                 "last opened email"]],
+  ["last_click", ["last click", "last clicked",
+                  "last click date", "last email click",
+                  "last clicked email"]],
+  ["last_order", ["last order", "last order date",
+                  "last purchase", "last purchase date",
+                  "placed order last"]],
+  ["emails_received", ["emails received", "received email count",
+                       "emails sent", "received count",
+                       "total emails received"]],
+  ["bounce_count", ["bounce count", "bounces",
+                    "total bounces", "soft bounce count"]],
+  ["last_bounce", ["last bounce", "last bounce date",
+                   "last bounced", "bounced email last"]],
+  ["source", ["source", "signup source", "profile source",
+              "origin", "acquisition source"]]
+];
+var REQUIRED_FIELDS = ["email"];
+var DATE_FIELDS = ["created", "last_open", "last_click",
+                   "last_order", "last_bounce"];
+var DOMAIN_TYPOS = {
+  "gmial.com": "gmail.com", "gamil.com": "gmail.com",
+  "gnail.com": "gmail.com", "gmal.com": "gmail.com",
+  "gmail.con": "gmail.com", "gmail.cm": "gmail.com",
+  "hotmial.com": "hotmail.com", "hotmal.com": "hotmail.com",
+  "hotmail.con": "hotmail.com", "hotmai.com": "hotmail.com",
+  "yahooo.com": "yahoo.com", "yaho.com": "yahoo.com",
+  "yahoo.con": "yahoo.com", "yhaoo.com": "yahoo.com",
+  "outlok.com": "outlook.com", "outlook.con": "outlook.com",
+  "outllook.com": "outlook.com",
+  "icloud.con": "icloud.com", "icoud.com": "icloud.com",
+  "aol.con": "aol.com", "live.con": "live.com",
+  "msn.con": "msn.com", "protonmail.con": "protonmail.com",
+  "gmx.con": "gmx.com"
+};
+var DISPOSABLE_DOMAINS = {};
+["mailinator.com", "guerrillamail.com", "guerrillamail.net",
+ "10minutemail.com", "tempmail.com", "temp-mail.org",
+ "throwaway.email", "yopmail.com", "sharklasers.com",
+ "getnada.com", "maildrop.cc", "fakeinbox.com",
+ "trashmail.com", "dispostable.com", "mintemail.com",
+ "mohmal.com", "emailondeck.com", "spamgourmet.com",
+ "mytemp.email", "burnermail.io"].forEach(function (t) {
+  DISPOSABLE_DOMAINS[t] = true;
+});
+var ROLE_LOCAL_PARTS = {};
+["info", "sales", "support", "admin", "hello", "contact",
+ "office", "team", "help", "service", "services", "orders",
+ "billing", "marketing", "noreply", "no-reply", "postmaster",
+ "webmaster", "abuse", "enquiries", "inquiries", "careers",
+ "jobs", "press", "legal", "privacy", "security"].forEach(function (t) {
+  ROLE_LOCAL_PARTS[t] = true;
+});
+var TRUE_VALUES = {};
+["true", "yes", "y", "1", "subscribed", "suppressed",
+ "can receive", "opted in", "opt in", "consented"].forEach(function (t) {
+  TRUE_VALUES[t] = true;
+});
+var FALSE_VALUES = {};
+["false", "no", "n", "0", "unsubscribed", "not suppressed",
+ "cannot receive", "opted out", "opt out",
+ "never subscribed"].forEach(function (t) { FALSE_VALUES[t] = true; });
+var EMAIL_RE = /^[A-Za-z0-9!#$%&'*+\/=?^_`{|}~.-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+var PHONE_CHARS_RE = new RegExp("^\\+?[0-9" + PY_WS_CLASS + "().-]+$");
+
+function gv(row, field) {
+  var v = row[field];
+  return v === undefined || v === null ? "" : v;
+}
+function parseBool(raw) {
+  var text = pyStrip(raw || "").toLowerCase();
+  if (!text) return null;
+  if (TRUE_VALUES[text]) return true;
+  if (FALSE_VALUES[text]) return false;
+  return null;
+}
+// Dates are {y, m, d, days}; days is a civil day count for diffs.
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = m > 2 ? m - 3 : m + 9;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(days) {
+  var z = days + 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) +
+    Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) -
+                   Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var m = mp < 10 ? mp + 3 : mp - 9;
+  if (m <= 2) y += 1;
+  return { y: y, m: m, d: d, days: days };
+}
+function makeDate(y, m, d, hh, mm, ss) {
+  if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return null;
+  var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  var dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (d > dim[m - 1]) return null;
+  if (hh !== undefined && (hh > 23 || mm > 59 || ss > 59)) return null;
+  return { y: y, m: m, d: d, days: daysFromCivil(y, m, d) };
+}
+function isoDate(dt) {
+  var y = String(dt.y);
+  while (y.length < 4) y = "0" + y;
+  return y + "-" + (dt.m < 10 ? "0" : "") + dt.m + "-" +
+    (dt.d < 10 ? "0" : "") + dt.d;
+}
+var MONTH_ABBR = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+                   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+var MONTH_FULL = { january: 1, february: 2, march: 3, april: 4, may: 5,
+                   june: 6, july: 7, august: 8, september: 9,
+                   october: 10, november: 11, december: 12 };
+function parseDate(raw) {
+  var text = pyStrip(raw || "");
+  if (!text) return null;
+  // Epoch seconds: Python \d and float() both accept Unicode digits.
+  var digitsOnly = "";
+  for (const ch of text) {
+    var v = digitValue(ch);
+    digitsOnly += v !== null ? String(v) : ch;
+  }
+  if (/^\d{10}(\.\d+)?$/.test(digitsOnly)) {
+    var seconds = parseFloat(digitsOnly);
+    return civilFromDays(Math.floor(seconds / 86400));
+  }
+  var cleaned = pyStrip(text.split("T").join(" ").split("Z").join(""));
+  cleaned = cleaned.replace(
+    new RegExp("[" + PY_WS_CLASS + "]+[+-]\\p{Nd}{2}:?\\p{Nd}{2}$", "u"),
+    "");
+  cleaned = cleaned.replace(/\.\p{Nd}+$/u, "");
+  var WS = "[" + PY_WS_CLASS + "]+";
+  var m;
+  m = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + WS +
+                 "(\\d{1,2}):(\\d{1,2}):(\\d{1,2})$").exec(cleaned);
+  if (m) {
+    var r = makeDate(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]);
+    if (r) return r;
+  }
+  m = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + WS +
+                 "(\\d{1,2}):(\\d{1,2})$").exec(cleaned);
+  if (m) {
+    var r2 = makeDate(+m[1], +m[2], +m[3], +m[4], +m[5], 0);
+    if (r2) return r2;
+  }
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(cleaned);
+  if (m) {
+    var r3 = makeDate(+m[1], +m[2], +m[3]);
+    if (r3) return r3;
+  }
+  m = new RegExp("^(\\d{1,2})/(\\d{1,2})/(\\d{4})" + WS +
+                 "(\\d{1,2}):(\\d{1,2})$").exec(cleaned);
+  if (m) {
+    var r4 = makeDate(+m[3], +m[1], +m[2], +m[4], +m[5], 0);
+    if (r4) return r4;
+  }
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cleaned);
+  if (m) {
+    var r5 = makeDate(+m[3], +m[1], +m[2]);
+    if (r5) return r5;
+    var r6 = makeDate(+m[3], +m[2], +m[1]);
+    if (r6) return r6;
+  }
+  m = new RegExp("^([A-Za-z]+)" + WS + "(\\d{1,2})," + WS +
+                 "(\\d{4})$").exec(cleaned);
+  if (m) {
+    var name = m[1].toLowerCase();
+    var mon = MONTH_ABBR[name] || MONTH_FULL[name];
+    if (mon) {
+      var r7 = makeDate(+m[3], mon, +m[2]);
+      if (r7) return r7;
+    }
+  }
+  m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(cleaned);
+  if (m) {
+    var r8 = makeDate(+m[1], +m[2], +m[3]);
+    if (r8) return r8;
+  }
+  return null;
+}
+function pyFloat(text) {
+  // Python float() on a stripped string, or null for ValueError.
+  var t = "";
+  for (const ch of String(text)) {
+    var v = digitValue(ch);
+    t += v !== null ? String(v) : ch;
+  }
+  var m = /^([+-]?)(inf(?:inity)?|nan)$/i.exec(t);
+  if (m) {
+    if (/nan/i.test(m[2])) return NaN;
+    return m[1] === "-" ? -Infinity : Infinity;
+  }
+  var num = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+  if (!num.test(t)) return null;
+  return parseFloat(t.replace(/_/g, ""));
+}
+function parseCount(raw) {
+  var text = pyStrip(raw || "").replace(/,/g, "");
+  if (!text) return [null, true];
+  var f = pyFloat(text);
+  if (f === null || Number.isNaN(f)) return [null, false];
+  if (!Number.isFinite(f))
+    throw UsageError("cannot convert float infinity to integer");
+  if (!Number.isInteger(f)) return [null, false];
+  var value = BigInt(f);
+  if (value < 0n) return [null, false];
+  return [value, true];
+}
+function emailProblem(email) {
+  var text = pyStrip(email || "");
+  if (!text) return "blank";
+  if (cpLen(text) > 254) return "longer than 254 characters";
+  var atCount = text.split("@").length - 1;
+  if (atCount !== 1) return "does not contain exactly one @";
+  var at = text.lastIndexOf("@");
+  var local = text.slice(0, at), domain = text.slice(at + 1);
+  if (!local || cpLen(local) > 64)
+    return "local part is blank or longer than 64 characters";
+  if (local.charAt(0) === "." ||
+      local.charAt(local.length - 1) === ".")
+    return "local part starts or ends with a dot";
+  if (text.indexOf("..") >= 0) return "contains consecutive dots";
+  if (!EMAIL_RE.test(text))
+    return "does not match a valid address shape";
+  var tld = domain.slice(domain.lastIndexOf(".") + 1);
+  if (cpLen(tld) < 2 || !/^\p{L}+$/u.test(tld))
+    return "top level domain " + pyRepr(tld) + " is not plausible";
+  return null;
+}
+function splitEmail(email) {
+  var text = pyStrip(email || "");
+  var at = text.lastIndexOf("@");
+  if (at < 0) return [text.toLowerCase(), ""];
+  return [text.slice(0, at).toLowerCase(),
+          text.slice(at + 1).toLowerCase()];
+}
+function normalizedEmail(email, stripPlus) {
+  var parts = splitEmail(email);
+  var local = parts[0], domain = parts[1];
+  if (stripPlus) local = local.split("+")[0];
+  if (!domain) return local;
+  return local + "@" + domain;
+}
+function phoneProblem(phone) {
+  var text = pyStrip(phone || "");
+  if (!text) return null;
+  if (!PHONE_CHARS_RE.test(text))
+    return "contains characters a phone number cannot have";
+  var digits = 0;
+  for (const ch of text) if (digitValue(ch) !== null) digits++;
+  if (digits < 7) return "has only " + digits + " digits";
+  if (digits > 15)
+    return "has " + digits + " digits, past the 15 digit E.164 limit";
+  return null;
+}
+function profileLabel(row) {
+  var email = pyStrip(gv(row, "email"));
+  return email ? email : "(row " + row._row + ")";
+}
+function prepare(rows, opts) {
+  var newest = null;
+  rows.forEach(function (r) {
+    r._consent = parseBool(gv(r, "consent"));
+    r._sms_consent = parseBool(gv(r, "sms_consent"));
+    var suppressed = parseBool(gv(r, "suppressed"));
+    if (suppressed === null && pyStrip(gv(r, "suppressed")))
+      suppressed = true;
+    r._suppressed = suppressed;
+    r._dates = {};
+    DATE_FIELDS.forEach(function (field) {
+      var parsed = parseDate(gv(r, field));
+      r._dates[field] = parsed;
+      if (parsed !== null &&
+          (newest === null || parsed.days > newest.days))
+        newest = parsed;
+    });
+    var received = parseCount(gv(r, "emails_received"));
+    r._received = received[0]; r._received_ok = received[1];
+    var bounces = parseCount(gv(r, "bounce_count"));
+    r._bounces = bounces[0]; r._bounces_ok = bounces[1];
+  });
+  var asOf, source;
+  if (opts.as_of !== null && opts.as_of !== undefined) {
+    asOf = opts.as_of; source = "--as-of flag";
+  } else if (newest !== null) {
+    asOf = newest; source = "newest date in file";
+  } else {
+    var now = new Date();
+    asOf = makeDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    source = "today (no dates in file)";
+  }
+  rows.forEach(function (r) {
+    r._as_of = asOf;
+    r._as_of_source = source;
+  });
+  return [asOf, source];
+}
+function engagementState(row, opts) {
+  var dates = row._dates;
+  var strong = [dates.last_click, dates.last_order]
+    .filter(function (d) { return d; });
+  var anyEng = [dates.last_open, dates.last_click, dates.last_order]
+    .filter(function (d) { return d; });
+  function newestOf(list) {
+    if (!list.length) return null;
+    return list.reduce(function (a, b) {
+      return b.days > a.days ? b : a;
+    });
+  }
+  var lastStrong = newestOf(strong);
+  var lastAny = newestOf(anyEng);
+  var created = dates.created;
+  var age = created !== null ? row._as_of.days - created.days : null;
+  var received = row._received;
+  var windowDays = opts.unengaged_days;
+  var tooNew = age !== null && BigInt(age) < windowDays;
+  var never = false;
+  if (lastAny === null && !tooNew) {
+    if (received !== null) never = received >= opts.min_received;
+    else if (age !== null) never = BigInt(age) >= windowDays;
+  }
+  var unengaged = false;
+  if (lastAny !== null && !never) {
+    var staleDays = row._as_of.days - lastAny.days;
+    var receivedOk = received === null || received >= 1n;
+    unengaged = BigInt(staleDays) >= windowDays && receivedOk && !tooNew;
+  }
+  return {
+    last_strong: lastStrong, last_any: lastAny,
+    age_days: age, too_new: tooNew,
+    is_buyer: dates.last_order !== null,
+    never_engaged: never, unengaged: unengaged
+  };
+}
+var SUPPRESS_CODES = {};
+["invalid_email", "domain_typo", "never_engaged", "unengaged",
+ "disposable_domain", "missing_consent",
+ "bounce_limit_mailable"].forEach(function (t) {
+  SUPPRESS_CODES[t] = true;
+});
+
+function audit(rows, opts) {
+  var findings = [];
+  function add(sev, code, row, profile, msg, fix) {
+    findings.push({ severity: sev, code: code, row: row,
+                    profile: profile, message: msg, fix: fix });
+  }
+  var prepared = prepare(rows, opts);
+  var asOf = prepared[0];
+  var hasEngagementCols = opts.has_last_open_column ||
+    opts.has_last_click_column || opts.has_last_order_column;
+
+  var seenExact = new Map();
+  var seenPlus = new Map();
+  rows.forEach(function (r) {
+    var row = r._row;
+    var label = profileLabel(r);
+    var email = pyStrip(gv(r, "email"));
+    var parts = splitEmail(email);
+    var local = parts[0], domain = parts[1];
+    var consent = r._consent;
+    var suppressed = r._suppressed === true;
+    var state = engagementState(r, opts);
+    r._state = state;
+
+    if (r._extra_cells) {
+      add("error", "bad_row", row, label,
+          "Row has " + r._extra_cells + " more cell(s) than the header; an " +
+          "unquoted comma has shifted the columns",
+          "Quote fields that contain commas and re-export.");
+    }
+
+    var problem = emailProblem(email);
+    if (!email) {
+      add("error", "missing_email", row, label,
+          "Profile has no email address",
+          "A profile with no address cannot be mailed " +
+          "but can still count as an active profile. " +
+          "Merge it into the real profile or suppress it.");
+    } else if (problem) {
+      add("error", "invalid_email", row, label,
+          "Email " + pyRepr(email) + " is not a valid address (" +
+          problem + ")",
+          "Fix the address from the source system or " +
+          "suppress the profile. Klaviyo finds this " +
+          "only by bouncing, and bounces hurt the " +
+          "sender reputation for the whole list.");
+    } else {
+      if (Object.prototype.hasOwnProperty.call(DOMAIN_TYPOS, domain)) {
+        add("warning", "domain_typo", row, label,
+            "Domain " + domain + " looks like a typo of " +
+            DOMAIN_TYPOS[domain],
+            "Confirm the corrected address with the " +
+            "customer before changing it. Mailing the " +
+            "typo domain bounces, and the real person " +
+            "never sees the mail.");
+      }
+      if (DISPOSABLE_DOMAINS[domain]) {
+        add("warning", "disposable_domain", row, label,
+            "Domain " + domain + " is a disposable mailbox service",
+            "These inboxes are abandoned quickly and " +
+            "rarely buy. Suppress unless the profile " +
+            "has orders or clicks.");
+      }
+      var baseLocal = local.split("+")[0];
+      if (ROLE_LOCAL_PARTS[baseLocal]) {
+        add("warning", "role_address", row, label,
+            "Local part " + pyRepr(baseLocal) + " is a role address, not a " +
+            "person",
+            "Role inboxes are shared, rarely click and " +
+            "complain more. Keep them only where the " +
+            "list is genuinely B2B.");
+      }
+      var exact = normalizedEmail(email, false);
+      var plus = normalizedEmail(email, true);
+      if (seenExact.has(exact)) {
+        add("error", "duplicate_email", row, label,
+            "Email " + exact + " already appears on row " +
+            seenExact.get(exact)._row + " (case does not make it a " +
+            "different profile)",
+            "Merge the profiles in Klaviyo so consent, " +
+            "engagement and billing count the person once.");
+      } else if (seenPlus.has(plus)) {
+        add("warning", "duplicate_plus_tag", row, label,
+            "Email " + email + " reaches the same inbox as row " +
+            seenPlus.get(plus)._row + " once the plus tag is removed",
+            "Plus addressing can be deliberate, so " +
+            "confirm before merging. If it is one " +
+            "person, two profiles split engagement " +
+            "and can double the active profile count.");
+      } else {
+        if (!seenPlus.has(plus)) seenPlus.set(plus, r);
+      }
+      if (!seenExact.has(exact)) seenExact.set(exact, r);
+    }
+
+    if (suppressed && consent === true) {
+      add("error", "suppressed_in_mailable", row, label,
+          "Profile is suppressed but still marked as able " +
+          "to receive email marketing",
+          "This is suppression leakage: the profile can " +
+          "be mailed again by a segment that trusts the " +
+          "consent flag. Clear the mailable flag or " +
+          "remove the profile from mailable exports.");
+    }
+    if (suppressed && opts.has_suppression_reason_column &&
+        !pyStrip(gv(r, "suppression_reason"))) {
+      add("warning", "suppressed_without_reason", row, label,
+          "Profile is suppressed with no suppression " +
+          "reason recorded",
+          "Record why: hard bounce, unsubscribe, spam " +
+          "complaint and manual suppression need " +
+          "different handling if the person returns.");
+    }
+    if (!suppressed && pyStrip(gv(r, "suppression_reason")) &&
+        opts.has_suppressed_column) {
+      add("warning", "reason_without_suppression", row, label,
+          "Suppression reason " +
+          pyRepr(pyStrip(gv(r, "suppression_reason"))) +
+          " is recorded but the profile is not marked suppressed",
+          "One of the two fields is stale. Check the " +
+          "profile before the next send.");
+    }
+    if (opts.has_consent_column && !suppressed) {
+      var rawConsent = pyStrip(gv(r, "consent"));
+      if (!rawConsent) {
+        add("error", "missing_consent", row, label,
+            "Mailable profile has no consent flag recorded",
+            "Without a consent record the profile " +
+            "should not be mailed. Backfill consent " +
+            "from the signup source or suppress it.");
+      } else if (consent === null) {
+        add("warning", "unknown_consent_value", row, label,
+            "Consent value " + pyRepr(rawConsent) + " is not a value this tool " +
+            "recognises",
+            "Use a plain true or false, or subscribed " +
+            "or unsubscribed, so segments read the " +
+            "flag the same way everywhere.");
+      }
+    }
+
+    DATE_FIELDS.forEach(function (field) {
+      var raw = pyStrip(gv(r, field));
+      if (!raw || !opts["has_" + field + "_column"]) return;
+      var parsed = r._dates[field];
+      if (parsed === null) {
+        add("warning", "invalid_date", row, label,
+            field.replace(/_/g, " ") + " value " + pyRepr(raw) +
+            " is not a date this tool can read",
+            "Export ISO dates so engagement windows " +
+            "can be judged.");
+      } else if (parsed.days > asOf.days) {
+        add("warning", "future_date", row, label,
+            field.replace(/_/g, " ") + " date " + isoDate(parsed) +
+            " is after the as-of date " + isoDate(asOf),
+            "A future engagement date hides an " +
+            "unengaged profile. Check the export " +
+            "timezone and any hand-edited dates.");
+      }
+    });
+    var created = r._dates.created;
+    if (opts.has_created_column && created === null &&
+        !pyStrip(gv(r, "created"))) {
+      add("warning", "missing_created", row, label,
+          "Profile has no created date, so its age " +
+          "cannot be judged",
+          "Without a created date a new profile looks " +
+          "the same as an old silent one. Re-export " +
+          "with the created column filled.");
+    }
+    if (created !== null) {
+      ["last_open", "last_click", "last_order"].forEach(function (field) {
+        var parsed = r._dates[field];
+        if (parsed !== null && parsed.days < created.days) {
+          add("warning", "engagement_before_created", row, label,
+              field.replace(/_/g, " ") + " date " + isoDate(parsed) +
+              " is before the profile created date " + isoDate(created),
+              "The dates were merged from another " +
+              "profile or edited. Engagement history " +
+              "on the wrong profile distorts every " +
+              "segment built on it.");
+        }
+      });
+    }
+
+    if (opts.has_emails_received_column && !r._received_ok) {
+      add("warning", "invalid_emails_received", row, label,
+          "Emails received value " +
+          pyRepr(pyStrip(gv(r, "emails_received"))) +
+          " is not a whole number",
+          "Export the raw count so the never-engaged " +
+          "rule can be applied.");
+    }
+    if (opts.has_bounce_count_column && !r._bounces_ok) {
+      add("warning", "invalid_bounce_count", row, label,
+          "Bounce count value " +
+          pyRepr(pyStrip(gv(r, "bounce_count"))) +
+          " is not a whole number",
+          "Export the raw count so repeated bounces " +
+          "can be caught before Klaviyo suppresses " +
+          "the profile for you.");
+    }
+    var bounces = r._bounces;
+    if (bounces !== null && !suppressed) {
+      if (bounces >= 7n) {
+        add("error", "bounce_limit_mailable", row, label,
+            "Profile has bounced " + bounces.toString() +
+            " times and is still mailable",
+            "Klaviyo suppresses after a hard bounce or " +
+            "7 consecutive soft bounces. Suppress now " +
+            "instead of spending sender reputation on " +
+            "the next send.");
+      } else if (bounces >= 3n) {
+        add("warning", "repeated_bounces", row, label,
+            "Profile has bounced " + bounces.toString() + " times",
+            "Watch or suppress before the bounce rate " +
+            "crosses the 2 percent line mailbox " +
+            "providers act on.");
+      }
+    }
+
+    var phone = pyStrip(gv(r, "phone"));
+    if (phone) {
+      var pProblem = phoneProblem(phone);
+      if (pProblem) {
+        add("warning", "invalid_phone", row, label,
+            "Phone " + pyRepr(phone) + " " + pProblem,
+            "Store numbers in international format, " +
+            "for example +44 20 7946 0958, so SMS " +
+            "sends do not fail or reach a stranger.");
+      }
+      if (opts.has_sms_consent_column && r._sms_consent !== true) {
+        add("warning", "phone_no_sms_consent", row, label,
+            "Phone number is present but SMS consent " +
+            "is not recorded as given",
+            "A phone number collected for orders is " +
+            "not SMS marketing consent. Do not text " +
+            "this profile until consent is recorded.");
+      }
+    }
+
+    var mailable = !suppressed && consent !== false;
+    if (hasEngagementCols && mailable && email && !problem) {
+      var received = r._received;
+      if (state.never_engaged) {
+        var detail;
+        if (received !== null) {
+          detail = "received " + received.toString() +
+            " emails with no open, click or order ever";
+        } else {
+          detail = "is " + state.age_days + " days old with no open, " +
+            "click or order ever and no received count in the export";
+        }
+        add("warning", "never_engaged", row, label,
+            "Profile has " + detail + ", matching the Klaviyo " +
+            "Never Engaged definition",
+            "Suppress or run one re-engagement send, " +
+            "then suppress. Mailing silent profiles " +
+            "drags down inbox placement and they " +
+            "still count toward the active profile bill.");
+      } else if (state.unengaged) {
+        var stale = asOf.days - state.last_any.days;
+        add("warning", "unengaged", row, label,
+            "Last engagement was " + isoDate(state.last_any) + ", " +
+            stale + " days before the as-of date (window " +
+            opts.unengaged_days.toString() + " days)",
+            "Move to a sunset flow: one re-engagement " +
+            "attempt, then suppress. Buyers are never " +
+            "auto-suppressed by this tool.");
+      } else if (r._dates.last_open !== null &&
+                 state.last_strong === null && !state.too_new &&
+                 received !== null &&
+                 received >= opts.min_received) {
+        add("warning", "open_only_engagement", row, label,
+            "Profile has opens but no click or order " +
+            "ever, after " + received.toString() + " emails",
+            "Since Apple Mail Privacy Protection, an " +
+            "open can be a machine pre-fetch, not a " +
+            "person. Judge this profile by clicks " +
+            "and orders, not opens.");
+      }
+    }
+  });
+
+  if (opts.has_created_column && opts.has_source_column) {
+    var groups = new Map();
+    rows.forEach(function (r) {
+      var created = r._dates.created;
+      var source = pyStrip(gv(r, "source"));
+      if (created !== null && source) {
+        var key = created.days + "\u0000" + source;
+        if (!groups.has(key))
+          groups.set(key, { created: created, source: source,
+                            members: [] });
+        groups.get(key).members.push(r);
+      }
+    });
+    var threshold = opts.bulk_threshold > 1n ? opts.bulk_threshold : 1n;
+    var sortedGroups = Array.from(groups.values()).sort(function (a, b) {
+      if (a.created.days !== b.created.days)
+        return a.created.days - b.created.days;
+      return cmpPyStr(a.source, b.source);
+    });
+    sortedGroups.forEach(function (group) {
+      var share = group.members.length / Math.max(rows.length, 1);
+      if (BigInt(group.members.length) >= threshold && share >= 0.2) {
+        var first = group.members[0];
+        add("warning", "bulk_import_smell", first._row,
+            profileLabel(first),
+            group.members.length + " profiles (" +
+            formatFixedPy(share * 100, 0) +
+            " percent of this export) were created on " +
+            isoDate(group.created) + " from source " +
+            pyRepr(group.source),
+            "A same-day same-source block usually " +
+            "means a purchased or migrated list. " +
+            "Check consent proof for the block before " +
+            "mailing it; one bad import can trigger " +
+            "spam complaints past the 0.3 percent cap " +
+            "Gmail and Yahoo enforce.");
+      }
+    });
+  }
+
+  return findings;
+}
+
+function suppressCandidates(rows, findings) {
+  var byRow = new Map();
+  rows.forEach(function (r) { byRow.set(r._row, r); });
+  var picked = new Map();
+  findings.forEach(function (f) {
+    if (!SUPPRESS_CODES[f.code]) return;
+    var r = byRow.get(f.row);
+    if (!r) return;
+    var email = pyStrip(gv(r, "email"));
+    if (!email || r._suppressed === true) return;
+    if (r._dates.last_order !== null) return;
+    var key = email.toLowerCase();
+    if (!picked.has(key))
+      picked.set(key, { email: email, row: f.row, codes: [] });
+    var entry = picked.get(key);
+    if (entry.codes.indexOf(f.code) < 0) entry.codes.push(f.code);
+  });
+  return Array.from(picked.keys()).sort(cmpPyStr)
+    .map(function (k) { return picked.get(k); });
+}
+
+function counterMostCommon(items, limit) {
+  var counts = new Map();
+  items.forEach(function (item) {
+    counts.set(item, (counts.get(item) || 0) + 1);
+  });
+  var pairs = Array.from(counts.entries())
+    .sort(function (a, b) { return b[1] - a[1]; });
+  if (limit !== undefined) pairs = pairs.slice(0, limit);
+  var out = new Map();
+  pairs.forEach(function (pair) { out.set(pair[0], pair[1]); });
+  return out;
+}
+function summarize(rows, findings, opts) {
+  var errors = findings.filter(function (f) {
+    return f.severity === "error";
+  });
+  var warnings = findings.filter(function (f) {
+    return f.severity === "warning";
+  });
+  var denom = Math.max(rows.length, 1);
+  var health = Math.max(0, 100 - Math.floor(
+    (100 * errors.length + 20 * warnings.length) / denom));
+  var asOf = rows.length ? rows[0]._as_of
+    : (opts.as_of !== undefined ? opts.as_of : null);
+  var asOfSource = rows.length ? rows[0]._as_of_source : "no rows";
+
+  var suppressed = rows.filter(function (r) {
+    return r._suppressed === true;
+  });
+  var mailable = rows.filter(function (r) {
+    return r._suppressed !== true && r._consent !== false;
+  });
+  var consented = rows.filter(function (r) {
+    return r._consent === true;
+  });
+  var buyers = rows.filter(function (r) {
+    return r._dates.last_order !== null;
+  });
+  var role = rows.filter(function (r) {
+    return ROLE_LOCAL_PARTS[splitEmail(gv(r, "email"))[0].split("+")[0]];
+  });
+  var disposable = rows.filter(function (r) {
+    return DISPOSABLE_DOMAINS[splitEmail(gv(r, "email"))[1]];
+  });
+  var withPhone = rows.filter(function (r) {
+    return pyStrip(gv(r, "phone"));
+  });
+  var smsConsented = withPhone.filter(function (r) {
+    return r._sms_consent === true;
+  });
+
+  var activeEmails = new Set();
+  rows.forEach(function (r) {
+    var email = pyStrip(gv(r, "email"));
+    if (email && r._suppressed !== true)
+      activeEmails.add(normalizedEmail(email, false));
+  });
+  var candidates = suppressCandidates(rows, findings);
+  var candidateEmails = new Set(candidates.map(function (c) {
+    return c.email.toLowerCase();
+  }));
+  var after = 0;
+  activeEmails.forEach(function (e) {
+    if (!candidateEmails.has(e)) after++;
+  });
+  var reduction = null;
+  if (activeEmails.size) {
+    reduction = formatFixedPy(
+      100.0 * (activeEmails.size - after) / activeEmails.size, 1);
+  }
+
+  var byCode = counterMostCommon(findings.map(function (f) {
+    return f.code;
+  }));
+  var sources = counterMostCommon(rows.map(function (r) {
+    return pyStrip(gv(r, "source")) || "(blank)";
+  }));
+  var domains = counterMostCommon(rows.map(function (r) {
+    return splitEmail(gv(r, "email"))[1] || "(none)";
+  }), 5);
+  return {
+    profiles: rows.length,
+    errors: errors.length, warnings: warnings.length,
+    health_score: health,
+    as_of: asOf ? isoDate(asOf) : null,
+    as_of_source: asOfSource,
+    unengaged_days: opts.unengaged_days !== undefined
+      ? opts.unengaged_days : 90n,
+    min_received: opts.min_received !== undefined
+      ? opts.min_received : 5n,
+    mailable: mailable.length,
+    suppressed: suppressed.length,
+    consented: consented.length,
+    buyers: buyers.length,
+    never_engaged: byCode.get("never_engaged") || 0,
+    unengaged: byCode.get("unengaged") || 0,
+    open_only: byCode.get("open_only_engagement") || 0,
+    role_addresses: role.length,
+    role_share_percent: formatFixedPy(100.0 * role.length / denom, 1),
+    disposable: disposable.length,
+    with_phone: withPhone.length,
+    sms_consented: smsConsented.length,
+    active_profiles_now: activeEmails.size,
+    suppress_candidates: candidates.length,
+    estimated_active_after_cleaning: after,
+    estimated_reduction_percent: reduction,
+    sources: sources,
+    top_domains: domains,
+    findings_by_code: byCode
+  };
+}
+
+function renderText(summary, findings, opts) {
+  var lines = [];
+  lines.push("klaviyo-list-doctor " + VERSION);
+  lines.push("Profiles: " + summary.profiles);
+  lines.push("Health score: " + summary.health_score + "/100");
+  lines.push("Errors: " + summary.errors + "  Warnings: " +
+             summary.warnings);
+  lines.push("As of: " + (summary.as_of === null ? "None" : summary.as_of) +
+             " (" + summary.as_of_source + ")  Unengaged window: " +
+             summary.unengaged_days.toString() +
+             " days  Never-engaged minimum received: " +
+             summary.min_received.toString());
+  lines.push("");
+  lines.push("Mailable: " + summary.mailable + "  Suppressed: " +
+             summary.suppressed + "  Consented: " + summary.consented +
+             "  Buyers: " + summary.buyers);
+  lines.push("Never engaged: " + summary.never_engaged +
+             "  Unengaged: " + summary.unengaged + "  Open-only: " +
+             summary.open_only);
+  lines.push("Role addresses: " + summary.role_addresses + " (" +
+             summary.role_share_percent +
+             " percent)  Disposable domains: " + summary.disposable);
+  lines.push("With phone: " + summary.with_phone + "  SMS consented: " +
+             summary.sms_consented);
+  lines.push("");
+  lines.push("Active profiles now (estimate): " +
+             summary.active_profiles_now);
+  lines.push("Suppression candidates: " + summary.suppress_candidates);
+  lines.push("Estimated active after cleaning: " +
+             summary.estimated_active_after_cleaning +
+             (summary.estimated_reduction_percent !== null
+               ? " (" + summary.estimated_reduction_percent +
+                 " percent lower)" : ""));
+  lines.push("Klaviyo bills on active profiles; suppressed " +
+             "profiles do not count.");
+  if (summary.sources.size) {
+    lines.push("");
+    lines.push("By source:");
+    summary.sources.forEach(function (count, source) {
+      lines.push("  " + source + ": " + count);
+    });
+  }
+  if (summary.top_domains.size) {
+    lines.push("");
+    lines.push("Top domains:");
+    summary.top_domains.forEach(function (count, domain) {
+      lines.push("  " + domain + ": " + count);
+    });
+  }
+  if (findings.length) {
+    lines.push("");
+    lines.push("Top fixes:");
+    Array.from(summary.findings_by_code.entries()).slice(0, 5)
+      .forEach(function (pair) {
+        lines.push("  " + pair[0] + " x" + pair[1]);
+      });
+    lines.push("");
+    lines.push("Findings:");
+    var grouped = new Map();
+    findings.forEach(function (f) {
+      var gkey = f.severity + "\u0000" + f.code;
+      if (!grouped.has(gkey))
+        grouped.set(gkey, { sev: f.severity, code: f.code, group: [] });
+      grouped.get(gkey).group.push(f);
+    });
+    var groups = Array.from(grouped.values()).sort(function (a, b) {
+      var ra = a.sev === "error" ? 0 : 1;
+      var rb = b.sev === "error" ? 0 : 1;
+      if (ra !== rb) return ra - rb;
+      if (a.group.length !== b.group.length)
+        return b.group.length - a.group.length;
+      return cmpPyStr(a.code, b.code);
+    });
+    groups.forEach(function (g) {
+      lines.push("[" + g.sev.toUpperCase() + "] " + g.code + " x" +
+                 g.group.length);
+      var shown = opts.verbose ? g.group
+                               : g.group.slice(0, opts.max_examples);
+      shown.forEach(function (f) {
+        var where = f.row ? "row " + f.row : "file";
+        lines.push("  " + where + " " + f.profile + ": " + f.message);
+        lines.push("    fix: " + f.fix);
+      });
+      if (g.group.length > shown.length) {
+        lines.push("  ... and " + (g.group.length - shown.length) +
+                   " more (use --verbose)");
+      }
+    });
+  } else {
+    lines.push("");
+    lines.push("No findings. This list is clean to mail.");
+  }
+  return lines.join("\n") + "\n";
+}
+function csvField(value) {
+  var s = String(value);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function renderCsv(findings) {
+  var lines = [["severity", "code", "row", "profile", "message", "fix"]
+    .join(",")];
+  findings.forEach(function (f) {
+    lines.push([f.severity, f.code, f.row, f.profile, f.message, f.fix]
+      .map(csvField).join(","));
+  });
+  return lines.join("\r\n") + "\r\n";
+}
+function renderSuppressCsv(candidates) {
+  var lines = [["email", "row", "reasons"].join(",")];
+  candidates.forEach(function (c) {
+    lines.push([c.email, c.row, c.codes.join(";")]
+      .map(csvField).join(","));
+  });
+  return lines.join("\r\n") + "\r\n";
+}
+function loadRows(inputText) {
+  var text = inputText.charCodeAt(0) === 0xFEFF
+    ? inputText.slice(1) : inputText;
+  // CPython csv raises on a bare CR inside an unquoted field when more
+  // content follows; mirror that as a fatal error.
+  var state = 0;
+  for (var ci = 0; ci < text.length; ci++) {
+    var ch = text[ci];
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { state = 2; continue; }
+      state = 1;
+    }
+    if (ch === "\r") {
+      if (ci + 1 < text.length && text[ci + 1] !== "\n")
+        throw UsageError("could not parse CSV: new-line character seen " +
+          "in unquoted field - do you need to open the file with " +
+          "newline=''?");
+      state = 0;
+      continue;
+    }
+    if (ch === "\n" || ch === ",") { state = 0; continue; }
+    if (state === 0 && ch === '"') { state = 2; continue; }
+    state = 1;
+  }
+  var records = parseCsvRows(text);
+  records.forEach(function (r) {
+    r.forEach(function (f) {
+      if (cpLen(f) > 131072)
+        throw UsageError("could not parse CSV: field larger than " +
+                         "field limit (131072)");
+    });
+  });
+  if (!records.length) throw UsageError("file is empty");
+  var header = records[0].map(function (h) { return pyStrip(h); });
+  var lower = header.map(function (h) {
+    return h.toLowerCase().replace(/_/g, " ");
+  });
+  var colFor = {};
+  FIELD_HEADERS.forEach(function (pair) {
+    for (var i = 0; i < pair[1].length; i++) {
+      var idx = lower.indexOf(pair[1][i]);
+      if (idx >= 0) { colFor[pair[0]] = idx; break; }
+    }
+  });
+  var missing = REQUIRED_FIELDS.filter(function (f) {
+    return !(f in colFor);
+  });
+  if (missing.length) {
+    throw UsageError("missing required column(s): " + missing.join(", ") +
+      ". This does not look like a Klaviyo list, segment or profile " +
+      "export.");
+  }
+  var rows = [];
+  for (var i = 1; i < records.length; i++) {
+    var cells = records[i];
+    if (!cells.some(function (c) { return pyStrip(c) !== ""; })) continue;
+    var record = { _row: i + 1,
+                   _extra_cells: Math.max(0, cells.length - header.length) };
+    FIELD_HEADERS.forEach(function (pair) {
+      var col = colFor[pair[0]];
+      record[pair[0]] = col !== undefined && col < cells.length
+        ? cells[col] : "";
+    });
+    rows.push(record);
+  }
+  return { rows: rows, colFor: colFor };
+}
+function pickOption(options, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (options[names[i]] !== undefined) return options[names[i]];
+  }
+  return undefined;
+}
+function parsePyInt(value) {
+  var t = normalizeDigitsWs(pyStrip(String(value)));
+  if (!/^[+-]?\d(?:_?\d)*$/.test(t)) return null;
+  return BigInt(t.replace(/_/g, ""));
+}
+function positiveIntOption(value, flag, defaultValue) {
+  if (value === undefined || value === null || value === "")
+    return BigInt(defaultValue);
+  var n = parsePyInt(value);
+  if (n === null) {
+    throw new Error("argument " + flag + ": " +
+                    pyRepr(String(value)) + " is not a whole number");
+  }
+  if (n < 1n) {
+    throw new Error("argument " + flag + ": must be at least 1, got " +
+                    n.toString());
+  }
+  return n;
+}
+function intOption(value, flag, defaultValue) {
+  if (value === undefined || value === null || value === "")
+    return defaultValue;
+  var n = parsePyInt(value);
+  if (n === null) {
+    throw new Error("argument " + flag + ": invalid int value: " +
+                    pyRepr(String(value)));
+  }
+  if (n < 0n) return 0;
+  return n > 1000000n ? 1000000 : Number(n);
+}
+function buildRun(inputText, options) {
+  var format = options.format || "text";
+  if (["text", "json", "csv"].indexOf(format) < 0) {
+    throw new Error("argument --format: invalid choice: " +
+      pyRepr(String(format)) + " (choose from 'text', 'json', 'csv')");
+  }
+  if (options.json) format = "json";
+  var failOn = pickOption(options, ["failOn", "fail_on"]);
+  if (failOn !== undefined && failOn !== null && failOn !== "" &&
+      ["error", "warning", "never"].indexOf(failOn) < 0) {
+    throw new Error("argument --fail-on: invalid choice: " +
+      pyRepr(String(failOn)) +
+      " (choose from 'error', 'warning', 'never')");
+  }
+  var unengagedDays = positiveIntOption(
+    pickOption(options, ["unengagedDays", "unengaged_days"]),
+    "--unengaged-days", 90);
+  var minReceived = positiveIntOption(
+    pickOption(options, ["minReceived", "min_received"]),
+    "--min-received", 5);
+  var bulkThreshold = positiveIntOption(
+    pickOption(options, ["bulkThreshold", "bulk_threshold"]),
+    "--bulk-threshold", 10);
+  var asOfRaw = pickOption(options, ["asOf", "as_of"]);
+  var asOf = null;
+  if (asOfRaw !== undefined && asOfRaw !== null && asOfRaw !== "") {
+    asOf = parseDate(String(asOfRaw));
+    if (asOf === null) {
+      throw new Error("argument --as-of: " + pyRepr(String(asOfRaw)) +
+                      " is not a date (use YYYY-MM-DD)");
+    }
+  }
+  var maxExamples = intOption(
+    pickOption(options, ["maxExamples", "max_examples"]),
+    "--max-examples", 3);
+  var loaded = loadRows(
+    inputText === undefined || inputText === null ? ""
+                                                  : String(inputText));
+  var opts = {
+    verbose: !!options.verbose,
+    max_examples: maxExamples,
+    unengaged_days: unengagedDays,
+    min_received: minReceived,
+    bulk_threshold: bulkThreshold,
+    as_of: asOf
+  };
+  FIELD_HEADERS.forEach(function (pair) {
+    var field = pair[0];
+    if (field !== "email" && field !== "first_name" &&
+        field !== "last_name")
+      opts["has_" + field + "_column"] = field in loaded.colFor;
+  });
+  var findings = audit(loaded.rows, opts);
+  var summary = summarize(loaded.rows, findings, opts);
+  return { format: format, rows: loaded.rows, findings: findings,
+           summary: summary, opts: opts };
+}
+// window.runTool(inputText, options): inputText is the Klaviyo profile
+// CSV. Options mirror the CLI flags: format ("text", "json" or "csv"),
+// json, verbose, maxExamples, unengagedDays, minReceived,
+// bulkThreshold and asOf. Snake case spellings of the option names
+// are accepted too. check, strict and failOn only set the CLI exit
+// code, and suppressOut writes a file in the CLI, so none of them
+// change the printed report. Fatal errors return a string starting
+// with "ERROR: ".
+window.runTool = function (inputText, options) {
+  options = options || {};
+  try {
+    var run = buildRun(inputText, options);
+    if (run.format === "json") {
+      return pyJson({
+        tool: "klaviyo-list-doctor", version: VERSION,
+        summary: run.summary,
+        findings: run.findings.map(function (f) {
+          return { severity: f.severity, code: f.code, row: f.row,
+                   profile: f.profile, message: f.message, fix: f.fix };
+        })
+      }, 0) + "\n";
+    }
+    if (run.format === "csv") return renderCsv(run.findings);
+    return renderText(run.summary, run.findings, run.opts);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+// The --suppress-out file content, for the download button. The CLI
+// never prints this list, so it stays out of the report above.
+window.suppressionCsv = function (inputText, options) {
+  options = options || {};
+  try {
+    var run = buildRun(inputText, options);
+    return renderSuppressCsv(
+      suppressCandidates(run.rows, run.findings));
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+</script>
+<script>
+var SAMPLE = "email,first_name,last_name,phone,can_receive_email,can_receive_sms,suppressed,suppression_reason,created,last_open,last_click,last_order,emails_received,bounce_count,last_bounce,source\nalice@example.com,Alice,A,+1 415 555 0132,true,true,false,,2026-03-02,2026-12-09,2026-12-10,2026-12-10,24,0,,website\nnot-an-email,Bad,Row,,true,,false,,2026-06-01,,2026-12-01,,3,0,,website\nbob@gmial.com,Bob,B,,true,,false,,2026-08-01,,2026-12-02,,6,0,,import-aug\nCAROL@example.com,Carol,C,,true,,false,,2026-05-20,,2026-12-01,,12,0,,website\ncarol@example.com,Carol,C,,true,,false,,2026-05-21,,2026-12-01,,12,0,,checkout\ndave+shop@example.com,Dave,D,,true,,false,,2026-06-02,,2026-12-05,,8,0,,checkout\ndave@example.com,Dave,D,,true,,false,,2026-06-03,,2026-12-06,,8,0,,website\neve@example.com,Eve,E,,true,,true,hard bounce,2025-09-01,,2026-02-01,,15,1,2026-03-01,website\nfrank@example.com,Frank,F,,false,,true,unsubscribe,2025-11-01,,2026-01-10,,30,0,,website\ngrace@example.com,Grace,G,,,,false,,2026-08-01,,2026-12-04,,6,0,,import-aug\nheidi@example.com,Heidi,H,,true,,false,,2026-01-15,,,,12,0,,website\nivan@example.com,Ivan,I,,true,,false,,2025-06-01,2026-08-01,2026-08-01,,20,0,,website\ninfo@partner-shop.example.com,,,,true,,false,,2026-08-01,,2026-12-04,,10,0,,import-aug\njudy@mailinator.com,Judy,J,,true,,false,,2026-08-01,,2026-12-03,,6,0,,import-aug\nkarl@example.com,Karl,K,,true,,false,,2026-08-01,,2026-12-02,,14,7,2026-12-01,import-aug\nleo@example.com,Leo,L,,true,,false,,2026-08-01,,2026-12-02,,14,3,2026-11-15,import-aug\nmia@example.com,Mia,M,+44 20 7946 0958,true,false,false,,2026-08-01,,2026-12-05,,11,0,,import-aug\nnoah@example.com,Noah,N,123,true,true,false,,2026-08-01,,2026-12-05,,9,0,,import-aug\nolga@example.com,Olga,O,,true,,false,,2025-05-01,,,2026-01-20,30,0,,website\npete@example.com,Pete,P,,true,,false,,2026-12-08,,,,6,0,,popup\nquinn@example.com,Quinn,Q,,true,,false,,2026-08-01,2026-12-09,,,9,0,,import-aug\n,No,Email,,true,,false,,2026-06-01,,2026-12-01,,2,0,,website\nruth@example.com,Ruth,R,,pending,,false,,2026-08-01,,2026-12-04,,6,0,,import-aug\nsam@example.com,Sam,S,,false,,true,,2025-10-01,,2026-01-05,,18,0,,website\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var unengagedDaysEl = document.getElementById("opt-unengaged-days");
+var minReceivedEl = document.getElementById("opt-min-received");
+var bulkThresholdEl = document.getElementById("opt-bulk-threshold");
+var asOfEl = document.getElementById("opt-as-of");
+var maxEl = document.getElementById("opt-max");
+var verboseEl = document.getElementById("opt-verbose");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    inputEl.value = String(reader.result || "");
+  };
+  reader.readAsText(f);
+});
+function currentOptions() {
+  return {
+    format: formatEl.value,
+    unengagedDays: unengagedDaysEl.value,
+    minReceived: minReceivedEl.value,
+    bulkThreshold: bulkThresholdEl.value,
+    asOf: asOfEl.value === "" ? undefined : asOfEl.value,
+    maxExamples: maxEl.value,
+    verbose: verboseEl.checked
+  };
+}
+function runNow() {
+  try {
+    lastReport = window.runTool(inputEl.value, currentOptions());
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  formatEl.value = "text";
+  unengagedDaysEl.value = "90";
+  minReceivedEl.value = "5";
+  bulkThresholdEl.value = "10";
+  asOfEl.value = "";
+  maxEl.value = "3";
+  verboseEl.checked = false;
+}
+function downloadText(text, name) {
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  downloadText(text, formatEl.value === "json"
+    ? "klaviyo-list-report.json"
+    : (formatEl.value === "csv" ? "klaviyo-list-report.csv"
+                                : "klaviyo-list-report.txt"));
+});
+document.getElementById("download-suppress")
+  .addEventListener("click", function () {
+    var text = window.suppressionCsv(inputEl.value, currentOptions());
+    if (text.indexOf("ERROR: ") === 0) {
+      lastReport = text;
+      outEl.textContent = text;
+      return;
+    }
+    downloadText(text, "klaviyo-suppression-candidates.csv");
+  });
+loadSample();
+runNow();
+</script>
+</body>
+</html>

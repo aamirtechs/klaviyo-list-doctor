@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "klaviyo-list-doctor"
+version = "1.0.0"
+description = "Offline auditor for a Klaviyo list, segment or profile CSV export: invalid and mistyped addresses, duplicates, suppression leakage, missing consent, never-engaged and unengaged profiles, role and disposable addresses, repeated bounces and the active profile bill"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+klaviyo-list-doctor = "klaviyo_list_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["klaviyo_list_doctor"]

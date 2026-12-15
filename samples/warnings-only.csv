@@ -1,0 +1,9 @@
+email,first_name,last_name,phone,can_receive_email,can_receive_sms,suppressed,suppression_reason,created,last_open,last_click,last_order,emails_received,bounce_count,last_bounce,source
+alice@example.com,Alice,A,,true,,false,,2026-03-02,2026-12-09,2026-12-10,2026-12-10,24,0,,website
+info@partner-shop.example.com,,,,true,,false,,2026-04-01,,2026-12-04,,10,0,,partner
+judy@mailinator.com,Judy,J,,true,,false,,2026-05-01,,2026-12-03,,6,0,,popup
+ivan@example.com,Ivan,I,,true,,false,,2025-06-01,2026-08-01,2026-08-01,,20,0,,website
+quinn@example.com,Quinn,Q,,true,,false,,2026-01-15,2026-12-09,,,9,0,,website
+mia@example.com,Mia,M,+44 20 7946 0958,true,false,false,,2026-06-01,,2026-12-05,,11,0,,website
+dave+shop@example.com,Dave,D,,true,,false,,2026-06-02,,2026-12-05,,8,0,,checkout
+dave@example.com,Dave,D,,true,,false,,2026-06-03,,2026-12-06,,8,0,,website
