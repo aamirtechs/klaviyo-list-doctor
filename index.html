@@ -457,9 +457,6 @@ function parseCount(raw) {
   var text = pyStrip(raw || "").replace(/,/g, "");
   if (!text) return [null, true];
   var f = pyFloat(text);
-  if (f === null || Number.isNaN(f)) return [null, false];
-  if (!Number.isFinite(f))
-    throw UsageError("cannot convert float infinity to integer");
   if (!Number.isInteger(f)) return [null, false];
   var value = BigInt(f);
   if (value < 0n) return [null, false];
