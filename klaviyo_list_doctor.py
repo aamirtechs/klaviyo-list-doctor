@@ -186,7 +186,7 @@ def parse_count(raw):
         return None, True
     try:
         value = int(float(text))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None, False
     if float(text) != value or value < 0:
         return None, False

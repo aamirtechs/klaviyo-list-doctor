@@ -72,6 +72,13 @@ def run_main(argv):
     return code, out.getvalue(), err.getvalue()
 
 
+class TestCounts(unittest.TestCase):
+    def test_overflow_is_an_invalid_count(self):
+        for raw in ("inf", "-Infinity", "1e999"):
+            with self.subTest(raw=raw):
+                self.assertEqual(doc.parse_count(raw), (None, False))
+
+
 class TestEmailSyntax(unittest.TestCase):
     def test_valid_plain(self):
         self.assertIsNone(doc.email_problem("alice@example.com"))
