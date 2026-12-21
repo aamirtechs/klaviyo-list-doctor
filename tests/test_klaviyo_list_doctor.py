@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
+from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import klaviyo_list_doctor as doc
@@ -70,6 +72,53 @@ def run_main(argv):
     with redirect_stdout(out), redirect_stderr(err):
         code = doc.main(argv)
     return code, out.getvalue(), err.getvalue()
+
+
+class TestDomainFiles(unittest.TestCase):
+    def test_local_additions_are_per_run(self):
+        source = write_csv([base_row(email="a@exampl.test"),
+                            base_row(email="b@temporary.test"),
+                            base_row(email="c@gmial.com")])
+        self.addCleanup(os.unlink, source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "extra.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# Extra domains\n\ntypo Exampl.test example.test\n"
+                        "disposable temporary.test\n")
+            code, out, err = run_main([source, "--json", "--domains-file", path])
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["summary"]["disposable"], 1)
+        messages = [f["message"] for f in report["findings"]
+                    if f["code"] == "domain_typo"]
+        self.assertEqual(len(messages), 2)
+        self.assertTrue(any("example.test" in m for m in messages))
+        self.assertIn("disposable_domain", [
+            f["code"] for f in report["findings"]])
+        _, plain, _ = run_main([source, "--json"])
+        self.assertEqual(json.loads(plain)["summary"]["disposable"], 0)
+
+    def test_packaged_data_matches_fallback(self):
+        self.assertTrue(doc.DOMAINS_FILE.is_file())
+        self.assertEqual(doc.load_domains(), (doc.DOMAIN_TYPOS,
+                                              doc.DISPOSABLE_DOMAINS))
+
+    def test_missing_package_file_uses_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(doc, "DOMAINS_FILE", Path(directory) / "missing"):
+                typos, disposable = doc.load_domains()
+        self.assertEqual(typos["gmial.com"], "gmail.com")
+        self.assertIn("mailinator.com", disposable)
+
+    def test_malformed_rule_reports_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "extra.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# Comment\ntypo missing-target.test\n")
+            code, out, err = run_main([os.path.join(SAMPLES, "clean.csv"),
+                                       "--domains-file", path])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("extra.txt:2", err)
 
 
 class TestEmailSyntax(unittest.TestCase):
