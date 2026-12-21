@@ -567,6 +567,26 @@ class TestBulkImport(unittest.TestCase):
 
 
 class TestSuppressOutAndSummary(unittest.TestCase):
+    def test_candidate_counted_once_across_sources(self):
+        rows = [base_row(email="same@example.com", source="  ",
+                         last_click=""),
+                base_row(email="SAME@example.com", source="form",
+                         last_click="")]
+        loaded, findings, opts = audit_rows(rows)
+        summary = doc.summarize(loaded, findings, opts)
+        groups = summary["engagement_by_source"]
+        self.assertEqual(groups["(blank)"]["suppress_candidates"], 1)
+        self.assertEqual(groups["form"]["suppress_candidates"], 0)
+        for field in ("profiles", "never_engaged", "unengaged",
+                      "buyers", "suppress_candidates"):
+            self.assertEqual(sum(g[field] for g in groups.values()),
+                             summary[field])
+
+    def test_source_alias_with_no_rows(self):
+        loaded, findings, opts = audit_rows([], header=["email", "origin"])
+        summary = doc.summarize(loaded, findings, opts)
+        self.assertEqual(summary["engagement_by_source"], {})
+
     def test_buyer_never_suppress_candidate(self):
         rows = [base_row(created="2025-05-01", last_click="",
                          last_order="2026-01-20",
@@ -644,6 +664,56 @@ class TestSuppressOutAndSummary(unittest.TestCase):
 class TestCliAndSamples(unittest.TestCase):
     def sample(self, name):
         return os.path.join(SAMPLES, name)
+
+    def test_engagement_by_source(self):
+        rows = [
+            base_row(email="a@example.com", last_click=""),
+            base_row(email="b@example.com", last_click="",
+                     last_order="2026-08-01", source=" website "),
+            base_row(email="c@example.com", last_click="",
+                     can_receive_email="false", suppressed="true",
+                     suppression_reason="manual"),
+            base_row(email="d@example.com", source="popup",
+                     last_click="2026-07-01"),
+            base_row(email="e@example.com", last_order="2026-12-01"),
+            base_row(email="f@example.com", source="popup",
+                     last_click="2026-06-15"),
+        ]
+        path = write_csv(rows)
+        self.addCleanup(os.unlink, path)
+        args = [path, "--as-of", AS_OF.isoformat()]
+        code, out, _ = run_main(args + ["--json"])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)["summary"]
+        self.assertEqual(summary["sources"], {"website": 4, "popup": 2})
+        self.assertEqual(summary["engagement_by_source"], {
+            "website": {"profiles": 4, "never_engaged": 1,
+                        "unengaged": 1, "buyers": 2,
+                        "suppress_candidates": 1},
+            "popup": {"profiles": 2, "never_engaged": 0,
+                      "unengaged": 2, "buyers": 0,
+                      "suppress_candidates": 2},
+        })
+        code, out, _ = run_main(args)
+        self.assertEqual(code, 0)
+        table = out.split("Engagement by source:\n")[1]
+        self.assertEqual([line.split() for line in table.splitlines()[1:3]],
+                         [["website", "4", "1", "1", "2", "1"],
+                          ["popup", "2", "0", "2", "0", "2"]])
+
+    def test_no_source_column_keeps_original_breakdown(self):
+        header = [h for h in HEADER if h != "source"]
+        path = write_csv([base_row()], header)
+        self.addCleanup(os.unlink, path)
+        code, out, _ = run_main([path, "--json"])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)["summary"]
+        self.assertNotIn("engagement_by_source", summary)
+        self.assertEqual(summary["sources"], {"(blank)": 1})
+        code, out, _ = run_main([path])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Engagement by source:", out)
+        self.assertIn("By source:\n  (blank): 1\n\nTop domains:", out)
 
     def test_clean_sample(self):
         code, out, _ = run_main([self.sample("clean.csv")])

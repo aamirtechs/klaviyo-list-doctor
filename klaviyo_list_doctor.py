@@ -811,11 +811,13 @@ def summarize(rows, findings, opts=None):
             / len(active_emails), ".1f")
 
     by_code = Counter(f.code for f in findings)
-    sources = Counter((r.get("source") or "").strip()
-                       or "(blank)" for r in rows)
+    source_by_row = {
+        r["_row"]: (r.get("source") or "").strip() or "(blank)"
+        for r in rows}
+    sources = Counter(source_by_row.values())
     domains = Counter(split_email(r.get("email"))[1]
                       or "(none)" for r in rows)
-    return {
+    summary = {
         "profiles": len(rows),
         "errors": len(errors), "warnings": len(warnings),
         "health_score": health,
@@ -844,6 +846,24 @@ def summarize(rows, findings, opts=None):
         "top_domains": dict(domains.most_common(5)),
         "findings_by_code": dict(by_code.most_common()),
     }
+    if opts.get("has_source_column"):
+        groups = {
+            source: {"profiles": count, "never_engaged": 0,
+                     "unengaged": 0, "buyers": 0,
+                     "suppress_candidates": 0}
+            for source, count in summary["sources"].items()}
+        for f in findings:
+            if f.code in ("never_engaged", "unengaged"):
+                groups[source_by_row[f.row]][f.code] += 1
+        for buyer in buyers:
+            groups[source_by_row[buyer["_row"]]]["buyers"] += 1
+        # Use the same representative row as --suppress-out,
+        # even when an address appears under several sources.
+        for candidate in candidates:
+            source = source_by_row[candidate["row"]]
+            groups[source]["suppress_candidates"] += 1
+        summary["engagement_by_source"] = groups
+    return summary
 
 
 def render_text(summary, findings, opts):
@@ -888,7 +908,17 @@ def render_text(summary, findings, opts):
                     is not None else ""))
     lines.append("Klaviyo bills on active profiles; suppressed "
                  "profiles do not count.")
-    if summary["sources"]:
+    if summary.get("engagement_by_source"):
+        lines.append("")
+        lines.append("Engagement by source:")
+        fmt = "  %-20s %8s %13s %9s %6s %22s"
+        lines.append(fmt % ("Source", "Profiles", "Never engaged",
+                            "Unengaged", "Buyers", "Suppression candidates"))
+        for source, group in summary["engagement_by_source"].items():
+            lines.append(fmt % (source, group["profiles"],
+                                group["never_engaged"], group["unengaged"],
+                                group["buyers"], group["suppress_candidates"]))
+    elif summary["sources"]:
         lines.append("")
         lines.append("By source:")
         for source, count in summary["sources"].items():
