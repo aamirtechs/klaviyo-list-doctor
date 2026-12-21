@@ -86,6 +86,7 @@ python3 klaviyo_list_doctor.py export.csv --json
 | `--min-received N` | `5` | Emails received with no engagement before a profile is never engaged, Klaviyo's own Never Engaged minimum; exactly this many counts |
 | `--bulk-threshold N` | `10` | Same-day same-source profiles needed to flag a bulk import smell, when they are also at least 20 percent of the export |
 | `--as-of YYYY-MM-DD` | newest date in file | Judge engagement as of this date |
+| `--domains-file FILE` | none | Add local typo corrections and disposable domains |
 | `--suppress-out FILE` | none | Write suppression candidates (email, row, reasons) to this CSV; nothing is sent anywhere and buyers are never included |
 | `--verbose` | off | Show every finding, not just examples |
 | `--max-examples N` | `3` | Example findings per check code in text mode |
@@ -95,6 +96,24 @@ Exit codes: 0 clean at the fail level, 1 findings at or
 above the fail level, 2 file or usage error (missing file,
 or no email column, so the file is not a Klaviyo profile
 export).
+
+## Local domain rules
+
+Run `python3 klaviyo_list_doctor.py export.csv --domains-file extra.txt`
+to extend the [offline rules](klaviyo_list_doctor_data/domains.txt) for
+one audit. Use one rule per line in a UTF-8 text file:
+
+```text
+# Misspelled domain followed by the suggested correction
+typo exampl.test example.test
+disposable temporary.test
+```
+
+Names are case insensitive. Blank lines and comments starting with
+`#` are ignored. A local correction takes precedence for the same
+misspelling. If you copy only the Python script, it falls back to
+the built-in lists. A missing or malformed file explicitly passed to
+`--domains-file` is an error (exit 2).
 
 ## Example
 
@@ -289,7 +308,7 @@ time, not a grade.
   Engagement findings likewise skip suppressed and
   non-consented profiles, which are already out of the
   pool.
-* The typo and disposable lists are small and built in,
+* The typo and disposable lists are small and local,
   on purpose. They catch the obvious cases offline with
   no network and no blocklist feed to go stale. They do
   not replace mailbox verification for the rest.
@@ -314,7 +333,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-114 tests, zero dependencies. Samples live in `samples/`
+118 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in this
 README cannot drift silently.
 
