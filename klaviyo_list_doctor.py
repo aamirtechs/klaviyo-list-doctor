@@ -30,6 +30,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 VERSION = "1.0.0"
 
@@ -81,6 +82,9 @@ REQUIRED_FIELDS = ["email"]
 DATE_FIELDS = ["created", "last_open", "last_click",
                "last_order", "last_bounce"]
 
+DOMAINS_FILE = Path(__file__).with_name("klaviyo_list_doctor_data") / "domains.txt"
+
+# Fallback for users running the single script without packaged data.
 # Obvious typos of common mailbox domains, mapped to the domain
 # the person almost certainly meant. Deliberately small and
 # conservative: only spellings with no plausible legitimate use.
@@ -217,6 +221,40 @@ def email_problem(email):
     if len(tld) < 2 or not tld.isalpha():
         return "top level domain %r is not plausible" % tld
     return None
+
+
+def load_domains(extra=None):
+    """Load offline defaults, then apply additions for this run only."""
+    typos, disposable = {}, set()
+
+    def read_rules(path):
+        with path.open(encoding="utf-8-sig") as rules:
+            for number, line in enumerate(rules, 1):
+                fields = line.partition("#")[0].lower().split()
+                if not fields:
+                    continue
+                kind, *names = fields
+                if all(email_problem("x@" + name) is None for name in names):
+                    if kind == "typo" and len(names) == 2:
+                        typos[names[0]] = names[1]
+                        continue
+                    if kind == "disposable" and len(names) == 1:
+                        disposable.add(names[0])
+                        continue
+                raise UsageError("%s:%d: expected 'typo FROM TO' or "
+                                 "'disposable DOMAIN'" % (path, number))
+
+    try:
+        try:
+            read_rules(DOMAINS_FILE)
+        except FileNotFoundError:
+            typos.update(DOMAIN_TYPOS)
+            disposable.update(DISPOSABLE_DOMAINS)
+        if extra is not None:
+            read_rules(Path(extra))
+    except (OSError, UnicodeError) as exc:
+        raise UsageError("cannot read domain rules: %s" % exc) from exc
+    return typos, disposable
 
 
 def split_email(email):
@@ -397,6 +435,7 @@ def audit(rows, opts=None):
     so summarize() can reuse the parsed values.
     """
     opts = dict(opts or {})
+    typos, disposable = opts.get("domains") or load_domains()
     opts.setdefault("unengaged_days", 90)
     opts.setdefault("min_received", 5)
     opts.setdefault("bulk_threshold", 10)
@@ -456,15 +495,15 @@ def audit(rows, opts=None):
                 "only by bouncing, and bounces hurt the "
                 "sender reputation for the whole list.")
         else:
-            if domain in DOMAIN_TYPOS:
+            if domain in typos:
                 add("warning", "domain_typo", row, label,
                     "Domain %s looks like a typo of %s"
-                    % (domain, DOMAIN_TYPOS[domain]),
+                    % (domain, typos[domain]),
                     "Confirm the corrected address with the "
                     "customer before changing it. Mailing the "
                     "typo domain bounces, and the real person "
                     "never sees the mail.")
-            if domain in DISPOSABLE_DOMAINS:
+            if domain in disposable:
                 add("warning", "disposable_domain", row, label,
                     "Domain %s is a disposable mailbox service"
                     % domain,
@@ -763,6 +802,7 @@ def suppress_candidates(rows, findings):
 
 def summarize(rows, findings, opts=None):
     opts = dict(opts or {})
+    _, disposable_domains = opts.get("domains") or load_domains()
     errors = [f for f in findings if f.severity == "error"]
     warnings = [f for f in findings if f.severity == "warning"]
     denom = max(len(rows), 1)
@@ -783,7 +823,7 @@ def summarize(rows, findings, opts=None):
             in ROLE_LOCAL_PARTS]
     disposable = [r for r in rows
                   if split_email(r.get("email"))[1]
-                  in DISPOSABLE_DOMAINS]
+                  in disposable_domains]
     with_phone = [r for r in rows
                   if (r.get("phone") or "").strip()]
     sms_consented = [r for r in with_phone
@@ -1057,6 +1097,8 @@ def build_parser():
                    metavar="YYYY-MM-DD",
                    help="judge engagement as of this date "
                         "(default: newest date in the file)")
+    p.add_argument("--domains-file", metavar="FILE",
+                   help="add local typo and disposable domain rules")
     p.add_argument("--suppress-out", metavar="FILE",
                    help="write suppression candidates to this "
                         "CSV for human review; nothing is "
@@ -1076,11 +1118,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     fmt = "json" if args.json else args.format
     try:
+        domains = load_domains(args.domains_file)
         rows, header, col_for = load_rows(args.csv_file)
     except UsageError as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
     opts = {
+        "domains": domains,
         "verbose": args.verbose,
         "max_examples": max(args.max_examples, 0),
         "unengaged_days": args.unengaged_days,

@@ -1,0 +1,47 @@
+# typo misspelling correction
+typo aol.con aol.com
+typo gamil.com gmail.com
+typo gmail.cm gmail.com
+typo gmail.con gmail.com
+typo gmal.com gmail.com
+typo gmial.com gmail.com
+typo gmx.con gmx.com
+typo gnail.com gmail.com
+typo hotmai.com hotmail.com
+typo hotmail.con hotmail.com
+typo hotmal.com hotmail.com
+typo hotmial.com hotmail.com
+typo icloud.con icloud.com
+typo icoud.com icloud.com
+typo live.con live.com
+typo msn.con msn.com
+typo outllook.com outlook.com
+typo outlok.com outlook.com
+typo outlook.con outlook.com
+typo protonmail.con protonmail.com
+typo yaho.com yahoo.com
+typo yahoo.con yahoo.com
+typo yahooo.com yahoo.com
+typo yhaoo.com yahoo.com
+
+# disposable domain
+disposable 10minutemail.com
+disposable burnermail.io
+disposable dispostable.com
+disposable emailondeck.com
+disposable fakeinbox.com
+disposable getnada.com
+disposable guerrillamail.com
+disposable guerrillamail.net
+disposable maildrop.cc
+disposable mailinator.com
+disposable mintemail.com
+disposable mohmal.com
+disposable mytemp.email
+disposable sharklasers.com
+disposable spamgourmet.com
+disposable temp-mail.org
+disposable tempmail.com
+disposable throwaway.email
+disposable trashmail.com
+disposable yopmail.com

@@ -15,3 +15,7 @@ klaviyo-list-doctor = "klaviyo_list_doctor:main_entry"
 
 [tool.setuptools]
 py-modules = ["klaviyo_list_doctor"]
+packages = ["klaviyo_list_doctor_data"]
+
+[tool.setuptools.package-data]
+klaviyo_list_doctor_data = ["domains.txt"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Ship typo corrections and disposable domains as local text rules.
+  Add `--domains-file FILE` for per-run additions and retain the
+  built-in defaults when running the script without the data file.
+
 ## 1.0.0 - 2026-12-15
 
 Initial release.
