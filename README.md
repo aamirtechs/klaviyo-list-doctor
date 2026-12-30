@@ -137,11 +137,12 @@ Suppression candidates: 7
 Estimated active after cleaning: 12 (36.8 percent lower)
 Klaviyo bills on active profiles; suppressed profiles do not count.
 
-By source:
-  website: 11
-  import-aug: 10
-  checkout: 2
-  popup: 1
+Engagement by source:
+  Source               Profiles Never engaged Unengaged Buyers Suppression candidates
+  website                    11             1         2      2                      3
+  import-aug                 10             0         0      0                      4
+  checkout                    2             0         0      0                      0
+  popup                       1             0         0      0                      0
 
 Top domains:
   example.com: 19
@@ -266,6 +267,20 @@ do not count, so the estimate is what the bill could fall
 to after suppressing the candidates and merging exact
 duplicates. It is an estimate from the export, not a
 Klaviyo invoice.
+
+## Engagement by source
+
+When the export has a `source` column, the text table and
+JSON `summary.engagement_by_source` show profiles, never
+engaged, unengaged, buyers and suppression candidates for
+each source. Blank values appear under `(blank)`. Without
+the column, reports keep the original source counts only.
+
+The table uses the same findings as the overall counts.
+An inactive buyer can count as unengaged but is never a
+suppression candidate. If the same address qualifies in
+multiple sources, only the source of the row selected for
+`--suppress-out` gets the candidate.
 
 ## Health score
 
